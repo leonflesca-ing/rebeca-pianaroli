@@ -254,7 +254,7 @@
     .sidebar-search { position: relative; }
     .sidebar-search svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--muted); width: 16px; height: 16px; }
     .sidebar-search input { min-height: 40px; padding: 8px 12px 8px 36px; font-size: .88rem; border-radius: 11px; background: rgba(255, 255, 255, .03); }
-    .routine-list { flex: 1; min-height: 0; overflow-y: auto; display: grid; align-content: start; gap: 4px; margin: 0 -6px; padding: 0 6px; scrollbar-width: thin; }
+    .routine-list { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 4px; margin: 0 -6px; padding: 0 6px; scrollbar-width: thin; }
     .routine-item {
       position: relative;
       display: flex; align-items: center; gap: 12px;
@@ -281,10 +281,11 @@
     .routine-item-text { min-width: 0; flex: 1; }
     .routine-item-text strong { display: block; font-size: .9rem; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
     .routine-item-text span { display: block; margin-top: 1px; font-size: .76rem; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-    .routine-actions { display: flex; opacity: 0; transition: opacity .2s; }
+    .routine-actions { display: flex; gap: 2px; flex: none; opacity: 0; transition: opacity .2s; }
     .routine-item:hover .routine-actions, .routine-item.active .routine-actions, .routine-item:focus-within .routine-actions { opacity: 1; }
     .routine-actions .btn { width: 30px; min-height: 30px; padding: 0; border-color: transparent; background: transparent; color: var(--muted); }
     .routine-actions .btn:hover { color: var(--danger); background: var(--danger-soft); }
+    .routine-actions .btn.dup:hover { color: var(--pink-2); background: var(--pink-soft); }
     .routine-actions svg { width: 16px; height: 16px; }
     .sidebar-empty { padding: 18px 10px; text-align: center; color: var(--muted); font-size: .86rem; }
     .sidebar-foot { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
@@ -811,6 +812,12 @@
             <button class="btn" id="previewBtn" type="button">
               <svg class="icon" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>Ver como alumna
             </button>
+            <button class="btn" id="duplicateRoutineBtn" type="button">
+              <svg class="icon" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M4 16V5a1 1 0 0 1 1-1h11"/><path d="M14.5 11.5v6M11.5 14.5h6"/></svg>Duplicar
+            </button>
+            <button class="btn warning" id="deleteRoutineBtn" type="button">
+              <svg class="icon" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>Eliminar
+            </button>
             <button class="btn primary" id="copyLinkBtn" type="button">
               <svg class="icon" viewBox="0 0 24 24"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>Copiar link
             </button>
@@ -1055,7 +1062,7 @@
     const SUPABASE_URL = window.REBECA_CONFIG?.SUPABASE_URL || "";
     const SUPABASE_ANON_KEY = window.REBECA_CONFIG?.SUPABASE_ANON_KEY || "";
     const DEFAULT_TOTAL_ROUNDS = 4;
-    const APP_VERSION = "36";
+    const APP_VERSION = "37";
     const params = new URLSearchParams(window.location.search);
     const isAdmin = params.get("admin") === "1";
     const routineParam = params.get("rutina") || "";
@@ -1240,6 +1247,7 @@
     const ICONS = {
       edit: '<svg class="icon" viewBox="0 0 24 24"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>',
       trash: '<svg class="icon" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 14H6L5 6"/></svg>',
+      copy: '<svg class="icon" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M4 16V5a1 1 0 0 1 1-1h11"/></svg>',
       timer: '<svg class="icon" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/><path d="M12 9v4l2 2M9 2h6"/></svg>',
       music: '<svg class="icon" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg>',
       play: '<svg class="icon" viewBox="0 0 24 24"><path d="M7 4v16l13-8Z"/></svg>',
@@ -2212,6 +2220,15 @@
       setRemoteStatus("Cerraste sesión.");
     });
     els.newRoutineBtn?.addEventListener("click", newOnlineRoutine);
+    document.getElementById("duplicateRoutineBtn")?.addEventListener("click", () => {
+      if (!remoteRoutineId) return showToast("Primero elegí una rutina de la lista");
+      duplicateOnlineRoutine(remoteRoutineId);
+    });
+    document.getElementById("deleteRoutineBtn")?.addEventListener("click", () => {
+      if (!remoteRoutineId) return showToast("Primero elegí una rutina de la lista");
+      const row = adminRoutineRows.find(item => item.id === remoteRoutineId);
+      deleteOnlineRoutine(remoteRoutineId, row?.title || currentRoutineTitle());
+    });
     els.copyLinkBtn?.addEventListener("click", copyClientLink);
     els.copyLinkBtn2?.addEventListener("click", copyClientLink);
     els.whatsappBtn?.addEventListener("click", event => {
@@ -2274,7 +2291,12 @@
     });
     els.routineList?.addEventListener("click", async event => {
       const deleteBtn = event.target.closest("[data-delete-routine]");
+      const duplicateBtn = event.target.closest("[data-duplicate-routine]");
       const loadBtn = event.target.closest("[data-load-routine]");
+      if (duplicateBtn) {
+        await duplicateOnlineRoutine(duplicateBtn.dataset.duplicateRoutine);
+        return;
+      }
       if (deleteBtn) {
         await deleteOnlineRoutine(deleteBtn.dataset.deleteRoutine, deleteBtn.dataset.deleteTitle);
         return;
@@ -2823,7 +2845,8 @@
               <span>${escapeHtml(row.title || row.slug)}</span>
             </div>
             <div class="routine-actions">
-              <button class="btn" type="button" data-delete-routine="${escapeAttr(row.id)}" data-delete-title="${escapeAttr(row.title)}" aria-label="Eliminar rutina">${ICONS.trash}</button>
+              <button class="btn dup" type="button" data-duplicate-routine="${escapeAttr(row.id)}" aria-label="Duplicar rutina" title="Duplicar">${ICONS.copy}</button>
+              <button class="btn" type="button" data-delete-routine="${escapeAttr(row.id)}" data-delete-title="${escapeAttr(row.title)}" aria-label="Eliminar rutina" title="Eliminar">${ICONS.trash}</button>
             </div>
           </div>
         `;
@@ -2925,9 +2948,52 @@
           render();
         }
         await loadAdminRoutines();
+        // Si se borro la rutina abierta, abrimos la primera que quede.
+        if (!remoteRoutineId && adminRoutineRows.length) {
+          await loadRemoteRoutine(adminRoutineRows[0].slug);
+          renderRoutineList();
+        }
         setRemoteStatus("Rutina eliminada.");
+        showToast("Rutina eliminada");
       } catch (error) {
         setRemoteStatus(friendlyError(error));
+      }
+    }
+
+    // Duplica una rutina completa (ejercicios, rondas, videos y musica) como una rutina nueva,
+    // con su propio link. Queda abierta para cambiarle el nombre de la alumna.
+    async function duplicateOnlineRoutine(id) {
+      if (!remoteReady || !authSession?.access_token || !id) return;
+      try {
+        if (!(await ensureFreshSession())) return;
+        setRemoteStatus("Duplicando rutina...", { persist: true });
+        const source = (await supabaseRequest(`/rest/v1/routines?id=eq.${encodeURIComponent(id)}&select=*`, {
+          headers: supabaseHeaders(true)
+        }))?.[0];
+        if (!source) throw new Error("not-found");
+        const data = structuredClone(source.data || {});
+        const base = Date.now();
+        const title = `${source.title || "Rutina"} (copia)`;
+        (data.routine || []).forEach((group, groupIndex) => {
+          if (groupIndex === 0) group.title = title;
+          group.exercises = (group.exercises || []).map((item, index) => ({ ...item, id: `${group.id}-${base + groupIndex * 100 + index}` }));
+        });
+        const slug = createPrivateSlug("alumno");
+        await supabaseRequest("/rest/v1/routines", {
+          method: "POST",
+          headers: supabaseHeaders(true),
+          body: JSON.stringify({ slug, title, client_name: "", data, is_active: true, updated_at: new Date().toISOString() })
+        });
+        await loadAdminRoutines();
+        await loadRemoteRoutine(slug);
+        renderRoutineList();
+        focusAdminPanel();
+        setRemoteStatus(`Rutina duplicada. Escribí el nombre de la alumna y el título: se guarda solo.`, { persist: true });
+        showToast("Rutina duplicada");
+        els.clientName?.focus();
+      } catch (error) {
+        if (isAuthError(error)) return handleSessionExpired();
+        setRemoteStatus(friendlyError(error), { error: true });
       }
     }
 
