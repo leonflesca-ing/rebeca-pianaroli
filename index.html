@@ -639,6 +639,24 @@
     .list-divider { display: flex; align-items: center; gap: 12px; margin: 14px 2px 4px; color: var(--pink-2); font-family: var(--display); font-size: .72rem; font-weight: 700; letter-spacing: .18em; text-transform: uppercase; }
     .list-divider::before, .list-divider::after { content: ""; flex: 1; height: 1px; background: var(--pink-line); }
 
+
+    /* ---------- Subir video desde el panel ---------- */
+    .upload-box { display: flex; align-items: center; gap: 14px; padding: 14px; border-radius: 14px; border: 1px dashed var(--pink-line); background: rgba(236, 15, 124, .05); }
+    .upload-box.busy { opacity: .9; }
+    .upload-box.busy .btn { pointer-events: none; opacity: .6; }
+    .upload-info { display: grid; gap: 3px; min-width: 0; flex: 1; }
+    .upload-info strong { font-size: .9rem; font-weight: 600; }
+    .upload-info span { font-size: .78rem; color: var(--muted); }
+    .upload-info.ok strong { color: var(--ok); }
+    .upload-info.error strong { color: var(--danger); }
+    .upload-bar { height: 6px; border-radius: 999px; background: rgba(255, 255, 255, .08); overflow: hidden; margin-top: 6px; }
+    .upload-bar span { display: block; height: 100%; width: 0; background: var(--gradient); transition: width .2s; }
+    .upload-preview { width: 100%; max-height: 260px; margin-top: 10px; border-radius: 12px; background: #050406; object-fit: contain; }
+    .upload-advanced { margin-top: 8px; }
+    .upload-advanced summary { cursor: pointer; font-size: .78rem; color: var(--muted); padding: 6px 0; }
+    .upload-advanced input { margin-top: 6px; }
+    @media (max-width: 640px) { .upload-box { flex-direction: column; align-items: stretch; text-align: center; } }
+
     /* ---------- Responsive ---------- */
     @media (max-width: 1180px) {
       .card-data, .card-link { grid-column: span 12; }
@@ -970,8 +988,23 @@
             <input id="editCategory" type="text" placeholder="Glúteos, piernas">
           </div>
           <div class="field wide">
-            <label for="editVideo">Video, GIF o link de Google Drive</label>
-            <input id="editVideo" type="text" placeholder="https://...">
+            <label for="editVideo">Video del ejercicio</label>
+            <div class="upload-box" id="uploadBox">
+              <button class="btn primary" id="uploadVideoBtn" type="button">
+                <svg class="icon" viewBox="0 0 24 24"><path d="M12 16V4m0 0-4 4m4-4 4 4M5 20h14"/></svg>Subir video
+              </button>
+              <div class="upload-info">
+                <strong id="uploadStatus">Elegí el video tal cual lo filmaste</strong>
+                <span id="uploadHint">Se achica, se le saca el sonido y se sube solo.</span>
+                <div class="upload-bar" id="uploadBar" hidden><span id="uploadBarFill"></span></div>
+              </div>
+              <input id="uploadVideoInput" type="file" accept="video/*" hidden>
+            </div>
+            <video id="uploadPreview" class="upload-preview" muted loop playsinline autoplay hidden></video>
+            <details class="upload-advanced">
+              <summary>O pegar un link (GIF, video o Google Drive)</summary>
+              <input id="editVideo" type="text" placeholder="https://...">
+            </details>
           </div>
           <div class="field wide">
             <label for="editNotes">Indicaciones</label>
@@ -1022,7 +1055,7 @@
     const SUPABASE_URL = window.REBECA_CONFIG?.SUPABASE_URL || "";
     const SUPABASE_ANON_KEY = window.REBECA_CONFIG?.SUPABASE_ANON_KEY || "";
     const DEFAULT_TOTAL_ROUNDS = 4;
-    const APP_VERSION = "35";
+    const APP_VERSION = "36";
     const params = new URLSearchParams(window.location.search);
     const isAdmin = params.get("admin") === "1";
     const routineParam = params.get("rutina") || "";
@@ -2253,6 +2286,176 @@
       }
     });
 
+
+    // ---------- Subir video desde el panel ----------
+    // La profesora elige el video tal cual lo filmo. El navegador lo achica (max 1080 px),
+    // le saca el sonido, lo sube a Supabase Storage y lo deja puesto en el ejercicio.
+    const VIDEO_BUCKET = "videos";
+    const uploadEls = {
+      btn: document.getElementById("uploadVideoBtn"),
+      input: document.getElementById("uploadVideoInput"),
+      box: document.getElementById("uploadBox"),
+      status: document.getElementById("uploadStatus"),
+      hint: document.getElementById("uploadHint"),
+      bar: document.getElementById("uploadBar"),
+      fill: document.getElementById("uploadBarFill"),
+      preview: document.getElementById("uploadPreview"),
+      url: document.getElementById("editVideo")
+    };
+    let uploading = false;
+
+    function setUploadState(title, hint = "", kind = "", pct = null) {
+      uploadEls.status.textContent = title;
+      uploadEls.hint.textContent = hint;
+      uploadEls.status.parentElement.classList.toggle("ok", kind === "ok");
+      uploadEls.status.parentElement.classList.toggle("error", kind === "error");
+      uploadEls.bar.hidden = pct === null;
+      if (pct !== null) uploadEls.fill.style.width = Math.round(pct) + "%";
+    }
+
+    function resetUploadUi(currentVideo) {
+      if (!uploadEls.btn) return;
+      uploadEls.box.classList.remove("busy");
+      uploadEls.preview.hidden = true;
+      uploadEls.preview.removeAttribute("src");
+      if (currentVideo) {
+        setUploadState("Este ejercicio ya tiene video", "Subí otro si querés reemplazarlo.", "ok");
+        if (!drivePreviewUrl(currentVideo) && !isImageMedia(currentVideo)) {
+          uploadEls.preview.src = currentVideo;
+          uploadEls.preview.hidden = false;
+        }
+      } else {
+        setUploadState("Elegí el video tal cual lo filmaste", "Se achica, se le saca el sonido y se sube solo.");
+      }
+    }
+
+    function pickRecorderType() {
+      const types = ["video/mp4;codecs=avc1.42E01E", "video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9", "video/webm;codecs=vp8", "video/webm"];
+      return types.find(type => window.MediaRecorder?.isTypeSupported?.(type)) || "";
+    }
+
+    // Re-graba el video en un canvas: mas liviano, sin audio y como maximo 1080 px.
+    async function compressVideo(file, onProgress) {
+      const type = pickRecorderType();
+      if (!type || !HTMLCanvasElement.prototype.captureStream) throw new Error("no-recorder");
+      const src = URL.createObjectURL(file);
+      const video = document.createElement("video");
+      video.muted = true;
+      video.playsInline = true;
+      video.preload = "auto";
+      video.src = src;
+      await new Promise((resolve, reject) => {
+        video.onloadedmetadata = resolve;
+        video.onerror = () => reject(new Error("no-decode"));
+        setTimeout(() => reject(new Error("no-decode")), 20000);
+      });
+      const w = video.videoWidth;
+      const h = video.videoHeight;
+      if (!w || !h) throw new Error("no-decode");
+      const scale = Math.min(1, 1080 / Math.max(w, h));
+      const outW = Math.round(w * scale / 2) * 2;
+      const outH = Math.round(h * scale / 2) * 2;
+      const canvas = document.createElement("canvas");
+      canvas.width = outW;
+      canvas.height = outH;
+      const ctx = canvas.getContext("2d");
+      const stream = canvas.captureStream(30);
+      const recorder = new MediaRecorder(stream, { mimeType: type, videoBitsPerSecond: 4_500_000 });
+      const chunks = [];
+      recorder.ondataavailable = event => { if (event.data?.size) chunks.push(event.data); };
+      const done = new Promise(resolve => { recorder.onstop = resolve; });
+      const duration = video.duration || 1;
+      let stopped = false;
+      const draw = () => {
+        if (stopped) return;
+        ctx.drawImage(video, 0, 0, outW, outH);
+        onProgress?.(Math.min(99, (video.currentTime / duration) * 100));
+        if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(draw);
+        else requestAnimationFrame(draw);
+      };
+      video.currentTime = 0;
+      await video.play();
+      recorder.start(250);
+      draw();
+      await new Promise(resolve => { video.onended = resolve; setTimeout(resolve, (duration + 5) * 1000); });
+      stopped = true;
+      ctx.drawImage(video, 0, 0, outW, outH);
+      await new Promise(resolve => setTimeout(resolve, 200));
+      recorder.stop();
+      await done;
+      URL.revokeObjectURL(src);
+      const blob = new Blob(chunks, { type: type.split(";")[0] });
+      if (blob.size < 20_000) throw new Error("empty");
+      return { blob, ext: type.includes("mp4") ? "mp4" : "webm", width: outW, height: outH };
+    }
+
+    function uploadToStorage(path, blob, onProgress) {
+      return new Promise((resolve, reject) => {
+        const xhr = new XMLHttpRequest();
+        xhr.open("POST", `${SUPABASE_URL}/storage/v1/object/${VIDEO_BUCKET}/${path}`);
+        xhr.setRequestHeader("apikey", SUPABASE_ANON_KEY);
+        xhr.setRequestHeader("Authorization", `Bearer ${authSession.access_token}`);
+        xhr.setRequestHeader("Content-Type", blob.type || "video/mp4");
+        xhr.setRequestHeader("cache-control", "max-age=31536000");
+        xhr.upload.onprogress = event => { if (event.lengthComputable) onProgress?.((event.loaded / event.total) * 100); };
+        xhr.onload = () => (xhr.status >= 200 && xhr.status < 300) ? resolve() : reject(new Error(xhr.responseText || `HTTP ${xhr.status}`));
+        xhr.onerror = () => reject(new Error("network"));
+        xhr.send(blob);
+      });
+    }
+
+    async function handleVideoUpload(file) {
+      if (!file || uploading) return;
+      if (!authSession?.access_token) {
+        setUploadState("Primero iniciá sesión", "", "error");
+        return;
+      }
+      uploading = true;
+      uploadEls.box.classList.add("busy");
+      try {
+        if (!(await ensureFreshSession())) throw new Error("session");
+        let blob = file;
+        let ext = (file.name.split(".").pop() || "mp4").toLowerCase();
+        try {
+          setUploadState("Preparando video...", "Se está achicando y sacando el sonido. No cierres esta ventana.", "", 0);
+          const result = await compressVideo(file, pct => setUploadState("Preparando video...", "Se está achicando y sacando el sonido. No cierres esta ventana.", "", pct));
+          blob = result.blob;
+          ext = result.ext;
+        } catch (error) {
+          // Si el navegador no puede convertirlo, subimos el original (si no es enorme).
+          if (file.size > 48 * 1024 * 1024) throw new Error("too-big");
+        }
+        const name = slugify(document.getElementById("editName").value || "ejercicio") || "ejercicio";
+        const path = `${name}-${Date.now().toString(36)}.${ext}`;
+        setUploadState("Subiendo...", `${(blob.size / 1024 / 1024).toFixed(1)} MB`, "", 0);
+        await uploadToStorage(path, blob, pct => setUploadState("Subiendo...", `${(blob.size / 1024 / 1024).toFixed(1)} MB`, "", pct));
+        const url = `${SUPABASE_URL}/storage/v1/object/public/${VIDEO_BUCKET}/${path}`;
+        uploadEls.url.value = url;
+        uploadEls.preview.src = url;
+        uploadEls.preview.hidden = false;
+        setUploadState("Video listo ✓", "Ya quedó puesto en el ejercicio. Tocá Guardar.", "ok");
+        // Si el ejercicio ya existia, lo guardamos solo.
+        if (document.getElementById("editId").value && findExerciseLocation(document.getElementById("editId").value)) {
+          saveEditor();
+          showToast("Video subido y guardado");
+        }
+      } catch (error) {
+        const msg = String(error?.message || "");
+        const text = msg === "too-big"
+          ? "El video es muy pesado y este navegador no lo pudo achicar. Probá desde el celular o con un video más corto."
+          : /network/.test(msg) ? "Sin conexión. Probá de nuevo." : "No se pudo subir. Probá de nuevo.";
+        setUploadState("No se pudo subir", text, "error");
+        console.error("[upload]", error);
+      } finally {
+        uploading = false;
+        uploadEls.box.classList.remove("busy");
+        uploadEls.input.value = "";
+      }
+    }
+
+    uploadEls.btn?.addEventListener("click", () => uploadEls.input.click());
+    uploadEls.input?.addEventListener("change", () => handleVideoUpload(uploadEls.input.files?.[0]));
+
     function openEditor(id) {
       const item = allExercises().find(exercise => exercise.id === id) || activeDay().exercises[0];
       const adding = !id || !item;
@@ -2271,6 +2474,7 @@
       document.getElementById("editRest").value = adding ? 60 : item?.rest || 60;
       document.getElementById("editCategory").value = adding ? "" : item?.category || "";
       document.getElementById("editVideo").value = adding ? "" : item?.video || "";
+      resetUploadUi(adding ? "" : item?.video || "");
       document.getElementById("editNotes").value = adding ? "" : item?.notes || "";
       document.getElementById("deleteBtn").style.display = adding ? "none" : "";
       document.getElementById("newBtn").style.display = adding ? "none" : "";
