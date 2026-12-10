@@ -287,6 +287,31 @@
     .routine-actions .btn:hover { color: var(--danger); background: var(--danger-soft); }
     .routine-actions .btn.dup:hover { color: var(--pink-2); background: var(--pink-soft); }
     .routine-actions svg { width: 16px; height: 16px; }
+    .student-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: 2px; padding: 2px 0; }
+    .student-group + .student-group { border-top: 1px solid var(--line); padding-top: 6px; margin-top: 2px; }
+    .student-head { display: flex; align-items: center; gap: 12px; width: 100%; padding: 8px 10px; border-radius: 12px; cursor: pointer; transition: background .2s; }
+    .student-head:hover { background: rgba(255, 255, 255, .04); }
+    .student-group.has-active .student-head .avatar { background: var(--gradient); color: #fff; }
+    .student-head .routine-item-text strong { font-size: .92rem; }
+    .student-chevron { width: 16px; height: 16px; flex: none; color: var(--muted); fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform .2s ease; }
+    .student-group.open .student-chevron { transform: rotate(90deg); }
+    .student-add { width: 30px; min-height: 30px; padding: 0; flex: none; border-color: transparent; background: transparent; color: var(--muted); opacity: 0; transition: opacity .2s; }
+    .student-add svg { width: 16px; height: 16px; }
+    .student-head:hover .student-add, .student-group.open .student-add { opacity: 1; }
+    .student-add:hover { color: var(--pink-2); background: var(--pink-soft); }
+    .student-routines { display: none; grid-template-columns: minmax(0, 1fr); gap: 2px; margin-left: 22px; padding-left: 10px; border-left: 1px solid var(--line-2); }
+    .student-group.open .student-routines { display: grid; }
+    .student-routines .routine-item { padding: 7px 8px; gap: 10px; }
+    .student-routines .routine-item .avatar { width: 8px; height: 8px; border-radius: 50%; padding: 0; font-size: 0; background: var(--ok); }
+    .student-routines .routine-item.inactive .avatar { background: var(--muted); opacity: .6; }
+    .student-routines .routine-item.active .avatar { background: var(--pink); }
+    .student-routines .routine-item-text strong { font-size: .84rem; font-weight: 500; }
+    .student-routines .routine-item.active .routine-item-text strong { color: #fff; font-weight: 600; }
+    @media (hover: hover) { .student-routines .routine-actions { display: none; } .student-routines .routine-item:hover .routine-actions, .student-routines .routine-item:focus-within .routine-actions { display: flex; } }
+    .routine-row-text { display: flex; align-items: center; min-width: 0; }
+    .routine-row-text strong { min-width: 0; }
+    .routine-row-text .off-badge { flex: none; }
+    @media (hover: none) { .routine-actions, .student-add { opacity: 1; } }
     .sidebar-empty { padding: 18px 10px; text-align: center; color: var(--muted); font-size: .86rem; }
     .sidebar-foot { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding-top: 14px; border-top: 1px solid var(--line); }
     .sidebar-foot .btn { min-height: 38px; font-size: .82rem; }
@@ -858,7 +883,7 @@
             <div class="form-grid">
               <div class="field">
                 <label for="clientName">Nombre de la alumna</label>
-                <input id="clientName" type="text" placeholder="Ej: Sabrina">
+                <input id="clientName" type="text" placeholder="Ej: Sabrina" list="clientNameList" autocomplete="off"><datalist id="clientNameList"></datalist>
               </div>
               <div class="field">
                 <label for="routineTitle">Título de la rutina</label>
@@ -1091,7 +1116,7 @@
     const SUPABASE_URL = window.REBECA_CONFIG?.SUPABASE_URL || "";
     const SUPABASE_ANON_KEY = window.REBECA_CONFIG?.SUPABASE_ANON_KEY || "";
     const DEFAULT_TOTAL_ROUNDS = 4;
-    const APP_VERSION = "38";
+    const APP_VERSION = "39";
     const params = new URLSearchParams(window.location.search);
     const isAdmin = params.get("admin") === "1";
     const routineParam = params.get("rutina") || "";
@@ -1283,6 +1308,7 @@
       play: '<svg class="icon" viewBox="0 0 24 24"><path d="M7 4v16l13-8Z"/></svg>',
       close: '<svg class="icon" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg>',
       check: '<svg class="icon" viewBox="0 0 24 24"><path d="m5 12 5 5L20 7"/></svg>',
+      plus: '<svg class="icon" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>',
       lock: '<svg class="icon" viewBox="0 0 24 24"><rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>'
     };
     let remoteRoutineId = "";
@@ -2278,8 +2304,8 @@
     els.routineSearch?.addEventListener("input", () => renderRoutineList());
     els.routineList?.addEventListener("keydown", event => {
       if (event.key !== "Enter") return;
-      const item = event.target.closest("[data-load-routine]");
-      if (item) item.click();
+      const item = event.target.closest("[data-load-routine], [data-toggle-student]");
+      if (item && event.target === item) item.click();
     });
     els.routineTitle?.addEventListener("input", () => {
       if (state.routine[0]) state.routine[0].title = els.routineTitle.value.trim() || "Rutina";
@@ -2324,6 +2350,21 @@
       const deleteBtn = event.target.closest("[data-delete-routine]");
       const duplicateBtn = event.target.closest("[data-duplicate-routine]");
       const loadBtn = event.target.closest("[data-load-routine]");
+      const newForBtn = event.target.closest("[data-new-for-student]");
+      const studentHead = event.target.closest("[data-toggle-student]");
+      if (newForBtn) {
+        newOnlineRoutine(newForBtn.dataset.newForStudent);
+        return;
+      }
+      if (studentHead && !loadBtn) {
+        const key = studentHead.dataset.toggleStudent;
+        const group = studentHead.closest(".student-group");
+        const willOpen = !group.classList.contains("open");
+        if (willOpen) openStudentGroups.add(key); else openStudentGroups.delete(key);
+        group.classList.toggle("open", willOpen);
+        studentHead.setAttribute("aria-expanded", String(willOpen));
+        return;
+      }
       if (duplicateBtn) {
         await duplicateOnlineRoutine(duplicateBtn.dataset.duplicateRoutine);
         return;
@@ -2914,35 +2955,97 @@
       }
     }
 
+    const openStudentGroups = new Set();
+
+    function studentKey(name) {
+      return String(name || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase().replace(/\s+/g, " ");
+    }
+
+    function prettyName(name) {
+      const text = String(name || "").trim();
+      if (!text) return "Sin alumna asignada";
+      // "CECILIA" -> "Cecilia"; si ya tiene mayusculas y minusculas lo dejamos como esta.
+      return text === text.toUpperCase() ? text.toLowerCase().replace(/(^|\s)\S/g, c => c.toUpperCase()) : text;
+    }
+
+    function groupedRoutines(rows) {
+      const groups = new Map();
+      rows.forEach(row => {
+        const key = studentKey(row.client_name) || "__sin_alumna";
+        if (!groups.has(key)) groups.set(key, { key, name: prettyName(row.client_name), rows: [] });
+        groups.get(key).rows.push(row);
+      });
+      groups.forEach(group => group.rows.sort((a, b) =>
+        String(a.title || "").localeCompare(String(b.title || ""), "es", { numeric: true, sensitivity: "base" })
+      ));
+      return [...groups.values()];
+    }
+
+    function updateClientNameOptions() {
+      const list = document.getElementById("clientNameList");
+      if (!list) return;
+      const names = groupedRoutines(adminRoutineRows).filter(g => g.key !== "__sin_alumna").map(g => g.rows[0].client_name.trim());
+      list.innerHTML = names.map(name => `<option value="${escapeAttr(name)}"></option>`).join("");
+    }
+
     function renderRoutineList(rows) {
       if (rows) adminRoutineRows = rows;
       if (!els.routineList) return;
-      if (els.routineCount) els.routineCount.textContent = adminRoutineRows.length;
-      const query = (els.routineSearch?.value || "").trim().toLowerCase();
-      const visible = adminRoutineRows.filter(row =>
-        !query || `${row.title} ${row.client_name || ""} ${row.slug}`.toLowerCase().includes(query)
-      );
+      const allGroups = groupedRoutines(adminRoutineRows);
+      if (els.routineCount) els.routineCount.textContent = allGroups.filter(g => g.key !== "__sin_alumna").length;
+      updateClientNameOptions();
+      const query = studentKey(els.routineSearch?.value || "");
       if (!adminRoutineRows.length) {
         els.routineList.innerHTML = `<div class="sidebar-empty">Todavía no hay rutinas.<br>Creá la primera con “Nueva”.</div>`;
+        updateActiveToggle();
         return;
       }
-      if (!visible.length) {
-        els.routineList.innerHTML = `<div class="sidebar-empty">Sin resultados para “${escapeHtml(query)}”.</div>`;
+      const groups = allGroups
+        .map(group => {
+          if (!query || studentKey(group.name).includes(query)) return group;
+          const matching = group.rows.filter(row => studentKey(`${row.title} ${row.slug}`).includes(query));
+          return matching.length ? { ...group, rows: matching } : null;
+        })
+        .filter(Boolean);
+      if (!groups.length) {
+        els.routineList.innerHTML = `<div class="sidebar-empty">Sin resultados para “${escapeHtml(els.routineSearch.value.trim())}”.</div>`;
+        updateActiveToggle();
         return;
       }
-      els.routineList.innerHTML = visible.map(row => {
-        const name = row.client_name || row.title || row.slug;
-        const initials = String(name).trim().split(/\s+/).slice(0, 2).map(part => part[0] || "").join("").toUpperCase() || "R";
+      els.routineList.innerHTML = groups.map(group => {
+        const hasActive = group.rows.some(row => row.id === remoteRoutineId);
+        const open = Boolean(query) || hasActive || openStudentGroups.has(group.key);
+        const initials = group.key === "__sin_alumna"
+          ? "?"
+          : group.name.split(/\s+/).slice(0, 2).map(part => part[0] || "").join("").toUpperCase();
+        const total = group.rows.length;
+        const activeCount = group.rows.filter(row => row.is_active !== false).length;
+        const summary = `${total} ${total === 1 ? "rutina" : "rutinas"}${activeCount < total ? ` · ${activeCount} ${activeCount === 1 ? "activa" : "activas"}` : ""}`;
+        const clientName = group.key === "__sin_alumna" ? "" : group.rows[0].client_name.trim();
         return `
-          <div class="routine-item ${row.id === remoteRoutineId ? "active" : ""} ${row.is_active === false ? "inactive" : ""}" data-load-routine="${escapeAttr(row.slug)}" role="button" tabindex="0">
-            <div class="avatar">${escapeHtml(initials)}</div>
-            <div class="routine-item-text">
-              <strong>${escapeHtml(name)}${row.is_active === false ? `<span class="off-badge">Off</span>` : ""}</strong>
-              <span>${escapeHtml(row.title || row.slug)}</span>
+          <div class="student-group ${open ? "open" : ""} ${hasActive ? "has-active" : ""}">
+            <div class="student-head" data-toggle-student="${escapeAttr(group.key)}" role="button" tabindex="0" aria-expanded="${open}">
+              <svg class="student-chevron" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
+              <div class="avatar">${escapeHtml(initials)}</div>
+              <div class="routine-item-text">
+                <strong>${escapeHtml(group.name)}</strong>
+                <span>${summary}</span>
+              </div>
+              <button class="btn student-add" type="button" data-new-for-student="${escapeAttr(clientName)}" aria-label="Nueva rutina para ${escapeAttr(group.name)}" title="Nueva rutina para ${escapeAttr(group.name)}">${ICONS.plus}</button>
             </div>
-            <div class="routine-actions">
-              <button class="btn dup" type="button" data-duplicate-routine="${escapeAttr(row.id)}" aria-label="Duplicar rutina" title="Duplicar">${ICONS.copy}</button>
-              <button class="btn" type="button" data-delete-routine="${escapeAttr(row.id)}" data-delete-title="${escapeAttr(row.title)}" aria-label="Eliminar rutina" title="Eliminar">${ICONS.trash}</button>
+            <div class="student-routines">
+              ${group.rows.map(row => `
+                <div class="routine-item ${row.id === remoteRoutineId ? "active" : ""} ${row.is_active === false ? "inactive" : ""}" data-load-routine="${escapeAttr(row.slug)}" role="button" tabindex="0">
+                  <div class="avatar"></div>
+                  <div class="routine-item-text routine-row-text">
+                    <strong>${escapeHtml(row.title || row.slug)}</strong>${row.is_active === false ? `<span class="off-badge">Off</span>` : ""}
+                  </div>
+                  <div class="routine-actions">
+                    <button class="btn dup" type="button" data-duplicate-routine="${escapeAttr(row.id)}" aria-label="Duplicar rutina" title="Duplicar">${ICONS.copy}</button>
+                    <button class="btn" type="button" data-delete-routine="${escapeAttr(row.id)}" data-delete-title="${escapeAttr(row.title)}" aria-label="Eliminar rutina" title="Eliminar">${ICONS.trash}</button>
+                  </div>
+                </div>
+              `).join("")}
             </div>
           </div>
         `;
@@ -3093,7 +3196,8 @@
       }
     }
 
-    function newOnlineRoutine() {
+    function newOnlineRoutine(forClient) {
+      const clientName = typeof forClient === "string" ? forClient : "";
       const slug = createPrivateSlug("alumno");
       remoteRoutineId = "";
       state.routine = emptyRoutine("NUEVA RUTINA");
@@ -3108,10 +3212,17 @@
       state.musicProvider = "spotify";
       state.view = "routine";
       state.draft = {};
-      updateRoutineFields({ title: "NUEVA RUTINA", client_name: "", slug });
+      updateRoutineFields({ title: "NUEVA RUTINA", client_name: clientName, slug });
       render();
-      setRemoteStatus("Rutina nueva creada. Completá el nombre de la alumna y agregá ejercicios: todo se guarda solo.");
-      els.clientName?.focus();
+      renderRoutineList();
+      if (clientName) {
+        setRemoteStatus(`Rutina nueva para ${prettyName(clientName)}. Poné el título y agregá ejercicios: todo se guarda solo.`);
+        els.routineTitle?.focus();
+        els.routineTitle?.select?.();
+      } else {
+        setRemoteStatus("Rutina nueva creada. Completá el nombre de la alumna y agregá ejercicios: todo se guarda solo.");
+        els.clientName?.focus();
+      }
     }
 
     function copyClientLink() {
