@@ -591,6 +591,24 @@
 
 
     /* ---------- Celebracion: objetivo logrado ---------- */
+    .routine-off { position: fixed; inset: 0; z-index: 96; display: none; place-items: center; padding: 24px; background: radial-gradient(circle at 50% 35%, rgba(236, 15, 124, .16), transparent 70%), var(--bg); }
+    body.routine-disabled .routine-off { display: grid; animation: fadeIn .3s ease both; }
+    body.routine-disabled { overflow: hidden; }
+    .routine-off-card { width: min(420px, 100%); text-align: center; padding: 34px 26px 28px; border-radius: var(--radius-lg); background: var(--surface); border: 1px solid var(--line-2); box-shadow: var(--shadow); }
+    .routine-off-icon { width: 64px; height: 64px; margin: 0 auto 18px; display: grid; place-items: center; border-radius: 50%; border: 1px solid var(--line-2); background: rgba(255, 255, 255, .04); color: var(--muted); }
+    .routine-off-icon svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .routine-off-card h2 { font-family: var(--display); font-size: clamp(1.4rem, 6vw, 1.8rem); font-weight: 800; text-transform: uppercase; letter-spacing: .02em; }
+    .routine-off-card p { margin-top: 10px; color: var(--text-2); font-size: .95rem; line-height: 1.55; }
+    .routine-off-brand { margin-top: 22px; font-size: .72rem; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+    .switch-btn { gap: 10px; }
+    .switch-btn .switch-track { position: relative; width: 34px; height: 20px; border-radius: 999px; background: rgba(255, 255, 255, .14); transition: background .2s ease; flex: none; }
+    .switch-btn .switch-track::after { content: ""; position: absolute; top: 3px; left: 3px; width: 14px; height: 14px; border-radius: 50%; background: #fff; transition: transform .2s ease; }
+    .switch-btn.on .switch-track { background: var(--ok); }
+    .switch-btn.on .switch-track::after { transform: translateX(14px); }
+    .switch-btn.off { border-color: rgba(255, 92, 108, .4); color: var(--danger); background: var(--danger-soft); }
+    .routine-item.inactive .avatar { opacity: .45; }
+    .routine-item.inactive .routine-item-text strong { color: var(--muted); }
+    .routine-item-text .off-badge, .off-badge { display: inline-block; width: auto; color: var(--danger); margin-top: 0; margin-left: 6px; padding: 1px 7px; border-radius: 999px; font-size: .62rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; vertical-align: 1px; color: var(--danger); background: var(--danger-soft); border: 1px solid rgba(255, 92, 108, .3); }
     .celebrate { position: fixed; inset: 0; z-index: 95; display: none; place-items: center; padding: 20px; background: radial-gradient(circle at 50% 40%, rgba(236, 15, 124, .28), rgba(5, 4, 7, .86) 65%); }
     .celebrate.open { display: grid; animation: fadeIn .3s ease both; }
     .celebrate canvas { position: fixed; inset: 0; width: 100%; height: 100%; pointer-events: none; }
@@ -811,6 +829,9 @@
           <div class="admin-header-actions">
             <button class="btn" id="previewBtn" type="button">
               <svg class="icon" viewBox="0 0 24 24"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>Ver como alumna
+            </button>
+            <button class="btn switch-btn on" id="toggleActiveBtn" type="button" aria-pressed="true" title="Activar o desactivar el link de la alumna">
+              <span class="switch-track"></span><span id="toggleActiveLabel">Activa</span>
             </button>
             <button class="btn" id="duplicateRoutineBtn" type="button">
               <svg class="icon" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M4 16V5a1 1 0 0 1 1-1h11"/><path d="M14.5 11.5v6M11.5 14.5h6"/></svg>Duplicar
@@ -1040,6 +1061,14 @@
     <div class="tour-card" id="tourCard"></div>
   </div>
 
+  <div class="routine-off" id="routineOff" role="alert" aria-live="assertive">
+    <div class="routine-off-card">
+      <div class="routine-off-icon"><svg viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M6.4 6.6a8 8 0 1 0 11.2 0"/></svg></div>
+      <h2>Rutina desactivada</h2>
+      <p>Esta rutina ya no está disponible. Consultá con Rebeca para que te habilite una nueva.</p>
+      <div class="routine-off-brand">Rebeca Pianaroli · Personal Trainer</div>
+    </div>
+  </div>
   <div class="celebrate" id="celebrate" role="dialog" aria-modal="true" aria-labelledby="celebrateTitle">
     <canvas id="confettiCanvas"></canvas>
     <div class="celebrate-card">
@@ -1062,7 +1091,7 @@
     const SUPABASE_URL = window.REBECA_CONFIG?.SUPABASE_URL || "";
     const SUPABASE_ANON_KEY = window.REBECA_CONFIG?.SUPABASE_ANON_KEY || "";
     const DEFAULT_TOTAL_ROUNDS = 4;
-    const APP_VERSION = "37";
+    const APP_VERSION = "38";
     const params = new URLSearchParams(window.location.search);
     const isAdmin = params.get("admin") === "1";
     const routineParam = params.get("rutina") || "";
@@ -1191,6 +1220,7 @@
     let hadStoredState = false;
     let remoteLoading = false;
     let remoteLoadFailed = false;
+    let routineDisabled = false;
     let lastMusicKey = null;
     const state = loadState();
     let timer = { interval: null, left: 0 };
@@ -1367,7 +1397,7 @@
 
     function saveState() {
       // No pisamos la copia local con la pantalla de "Cargando" o un error de conexion.
-      if (remoteLoading || remoteLoadFailed) return;
+      if (remoteLoading || remoteLoadFailed || routineDisabled) return;
       updateLocalDraft();
       localStorage.setItem(storageKey, JSON.stringify(state));
     }
@@ -2220,6 +2250,7 @@
       setRemoteStatus("Cerraste sesión.");
     });
     els.newRoutineBtn?.addEventListener("click", newOnlineRoutine);
+    document.getElementById("toggleActiveBtn")?.addEventListener("click", toggleRoutineActive);
     document.getElementById("duplicateRoutineBtn")?.addEventListener("click", () => {
       if (!remoteRoutineId) return showToast("Primero elegí una rutina de la lista");
       duplicateOnlineRoutine(remoteRoutineId);
@@ -2634,14 +2665,25 @@
         remoteLoading = true;
         remoteLoadFailed = false;
         setRemoteStatus("Cargando rutina online...");
-        const rows = await supabaseRequest("/rest/v1/rpc/get_routine_by_slug", {
-          method: "POST",
-          headers: supabaseHeaders(false),
-          body: JSON.stringify({ p_slug: slug })
-        });
+        // La profesora lee la fila directo (asi ve tambien las desactivadas);
+        // la alumna usa la funcion publica, que solo devuelve rutinas activas.
+        const useAdminRead = isAdmin && authSession?.access_token && (await ensureFreshSession());
+        const rows = useAdminRead
+          ? await supabaseRequest(`/rest/v1/routines?slug=eq.${encodeURIComponent(slug)}&select=*&limit=1`, {
+              headers: supabaseHeaders(true)
+            })
+          : await supabaseRequest("/rest/v1/rpc/get_routine_by_slug", {
+              method: "POST",
+              headers: supabaseHeaders(false),
+              body: JSON.stringify({ p_slug: slug })
+            });
         const routine = rows?.[0];
         remoteLoading = false;
         if (!routine) {
+          if (!isAdmin) {
+            showRoutineDisabled();
+            return;
+          }
           remoteLoadFailed = !hadStoredState;
           setRemoteStatus("No se encontro esa rutina.");
           render();
@@ -2655,6 +2697,60 @@
         remoteLoadFailed = !hadStoredState;
         setRemoteStatus(friendlyError(error));
         render();
+      }
+    }
+
+    // La rutina fue desactivada (o eliminada): ocultamos la copia guardada y avisamos a la alumna.
+    function showRoutineDisabled() {
+      routineDisabled = true;
+      try { localStorage.removeItem(storageKey); } catch {}
+      state.routine = [day("d1", "RUTINA", "", [])];
+      state.activeDay = "d1";
+      state.selected = "";
+      document.body.classList.add("routine-disabled");
+      document.title = "Rutina desactivada · Rebeca Pianaroli";
+      setRemoteStatus("");
+      render();
+      document.querySelectorAll("video").forEach(video => { try { video.pause(); } catch {} });
+    }
+
+    function currentRoutineRow() {
+      return adminRoutineRows.find(item => item.id === remoteRoutineId);
+    }
+
+    function updateActiveToggle() {
+      const btn = document.getElementById("toggleActiveBtn");
+      if (!btn) return;
+      const row = currentRoutineRow();
+      const active = row ? row.is_active !== false : true;
+      btn.disabled = !row;
+      btn.classList.toggle("on", active);
+      btn.classList.toggle("off", !active);
+      btn.setAttribute("aria-pressed", String(active));
+      const label = document.getElementById("toggleActiveLabel");
+      if (label) label.textContent = active ? "Activa" : "Desactivada";
+    }
+
+    async function toggleRoutineActive() {
+      const row = currentRoutineRow();
+      if (!row) return showToast("Primero elegí una rutina de la lista");
+      const nextActive = row.is_active === false;
+      const name = row.client_name || row.title || "la alumna";
+      if (!nextActive && !confirm(`¿Desactivar la rutina de ${name}?\n\nCuando abra el link va a ver "Rutina desactivada". La podés volver a activar cuando quieras.`)) return;
+      try {
+        if (!(await ensureFreshSession())) return;
+        await supabaseRequest(`/rest/v1/routines?id=eq.${encodeURIComponent(row.id)}`, {
+          method: "PATCH",
+          headers: supabaseHeaders(true),
+          body: JSON.stringify({ is_active: nextActive })
+        });
+        row.is_active = nextActive;
+        updateActiveToggle();
+        renderRoutineList();
+        showToast(nextActive ? "Rutina activada: la alumna ya puede usar su link" : "Rutina desactivada: el link quedó apagado");
+        loadAdminRoutines();
+      } catch (error) {
+        setRemoteStatus(friendlyError(error), { error: true });
       }
     }
 
@@ -2838,10 +2934,10 @@
         const name = row.client_name || row.title || row.slug;
         const initials = String(name).trim().split(/\s+/).slice(0, 2).map(part => part[0] || "").join("").toUpperCase() || "R";
         return `
-          <div class="routine-item ${row.id === remoteRoutineId ? "active" : ""}" data-load-routine="${escapeAttr(row.slug)}" role="button" tabindex="0">
+          <div class="routine-item ${row.id === remoteRoutineId ? "active" : ""} ${row.is_active === false ? "inactive" : ""}" data-load-routine="${escapeAttr(row.slug)}" role="button" tabindex="0">
             <div class="avatar">${escapeHtml(initials)}</div>
             <div class="routine-item-text">
-              <strong>${escapeHtml(name)}</strong>
+              <strong>${escapeHtml(name)}${row.is_active === false ? `<span class="off-badge">Off</span>` : ""}</strong>
               <span>${escapeHtml(row.title || row.slug)}</span>
             </div>
             <div class="routine-actions">
@@ -2851,6 +2947,7 @@
           </div>
         `;
       }).join("");
+      updateActiveToggle();
     }
 
     function routinePayload() {
@@ -2885,7 +2982,6 @@
           title,
           client_name: clientName,
           data: routinePayload(),
-          is_active: true,
           updated_at: new Date().toISOString()
         };
         const path = remoteRoutineId
@@ -3583,7 +3679,7 @@
 
     // Se muestra sola la primera vez (o cuando sube TOUR_VERSION), cuando ya hay ejercicios en pantalla.
     function maybeStartTour() {
-      if (isAdmin || tour.started || tour.open || remoteLoading) return;
+      if (isAdmin || tour.started || tour.open || remoteLoading || routineDisabled) return;
       if (tourSeenVersion() >= TOUR_VERSION) return;
       if (!activeDay()?.exercises?.length) return;
       tour.started = true;
